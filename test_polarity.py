@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-test_polarity.py v3 — ส่วนเสริมสำหรับมาร์คบน "สกรีนสี" (กระจกเขียว ฯลฯ)
+test_polarity.py v4 — ส่วนเสริมสำหรับมาร์คบน "สกรีนสี" (กระจกเขียว ฯลฯ)
 ไม่แก้ไขโค้ดเดิม: แปลงภาพเป็น "ตัวดำบนพื้นขาว สีเทาล้วน" ก่อนส่งเข้าการตรวจเดิม
 
+v4: Master ขาวดำ + ภาพถ่ายกระจกโทนสีอ่อน ไม่ถูกตัดภาพ/แปลงสีผิด (เกณฑ์สกรีนสีของ Test 4% -> 30%)
 v3:
   1) ตัวหนังสือ "สีเข้ม" บนพื้นเขียว ก็ต้องแปลงด้วย
      (เดิมแปลงเฉพาะตัวสีอ่อน -> พื้นเขียวถูกโปรแกรมเดิมเข้าใจว่าเป็น "รอยปากกาสี" 77% ของภาพ
@@ -162,7 +163,9 @@ def prepare_pair(master, test, mode="อัตโนมัติ"):
     msgs = []
     t = test
     m_col = is_color_screen(master, min_frac=0.08)
-    t_col = test is not None and is_color_screen(test, min_frac=0.04)
+    # v4: Master ขาวดำ (แบบ CAD / PDF) -> Test ต้องเป็นสีจริง ≥30% ถึงถือว่าเป็นสกรีนสี
+    #     (เดิม 4% -> ภาพถ่ายกระจกโทนเขียว/เส้นลายพิมพ์สีน้ำตาล ถูกตัดภาพเหลือ "แผ่นสี" ผิดชิ้น)
+    t_col = test is not None and is_color_screen(test, min_frac=0.04 if m_col else 0.30)
     if test is not None and (mode == MODES[2] or m_col or t_col):
         t2, box = crop_color_patch(test)
         if box is not None:

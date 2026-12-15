@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-mark_ui_plus.py — โปรแกรมตรวจมาร์คเดิม (mark_ui.py) + ส่วนเสริม  [plus v7]
+mark_ui_plus.py — โปรแกรมตรวจมาร์คเดิม (mark_ui.py) + ส่วนเสริม  [plus v8]
 ไม่แก้ไขไฟล์เดิม:
   1) มาร์คบนสกรีนสี (test_polarity.py) — แปลง Master+Test เป็นขาวดำ
   2) ช่อง "โมเดล" — เก็บผลแยกโฟลเดอร์ตามโมเดล (จำโมเดลล่าสุด)
@@ -28,6 +28,11 @@ import numpy as np
 
 import mark_ui
 from test_polarity import MODES, prepare_pair
+try:
+    from master_prep import clean_master
+except Exception as _ex:                       # ไม่มีไฟล์ -> ทำงานแบบเดิม
+    print("master_prep:", _ex)
+    clean_master = None
 
 try:
     from glyph_check import draw_result
@@ -41,6 +46,7 @@ NO_MODEL = "_ไม่ระบุโมเดล"
 
 YELLOW, YELLOW_D, BLACK = "#FFD60A", "#E6BE00", "#000000"
 OK_GREEN, NG_RED, IDLE_GREY = "#1a9e3c", "#d62828", "#9aa5b1"
+RETAKE_ORANGE = "#ef8a00"
 
 
 def safe_model_name(name):
@@ -83,6 +89,9 @@ class AppPlus(mark_ui.App):
         self._pol_msg = ""
         self._raw_test = None
         self._raw_master = None
+        self._used_master = None
+        self._prep_msg = ""
+        self.use_prep = None
         super().__init__()
         self.title(mark_ui.APP + "  (+ สกรีนสี, โมเดล, บันทึกผล, Test จาก PDF)")
         self._yellow_buttons()
@@ -90,6 +99,7 @@ class AppPlus(mark_ui.App):
         self.pol_mode = tk.StringVar(value=MODES[0])
         self.auto_save = tk.BooleanVar(value=saved.get("auto_save", True))
         self.model = tk.StringVar(value=saved.get("last_model", ""))
+        self.use_prep = tk.BooleanVar(value=saved.get("master_prep", True))
 
         bar = tk.Frame(self, bg=mark_ui.CARD)
         tk.Label(bar, text="โมเดล", bg=mark_ui.CARD, font=mark_ui.F(10, "bold"),
@@ -104,6 +114,8 @@ class AppPlus(mark_ui.App):
                      width=18, font=mark_ui.F(9)).pack(side="left", pady=2)
         ttk.Checkbutton(bar, text="บันทึกผลอัตโนมัติ", variable=self.auto_save,
                         command=self._save_plus).pack(side="left", padx=(12, 4))
+        ttk.Checkbutton(bar, text="Master แบบ CAD: ตัดเฉพาะมาร์ค", variable=self.use_prep,
+                        command=self._save_plus).pack(side="left", padx=(8, 4))
         ttk.Button(bar, text="เปิดโฟลเดอร์ผล", command=self.open_results).pack(side="left", padx=4)
         ttk.Button(bar, text="📷 ถ่ายเป็น Master", command=self.capture_master).pack(side="left", padx=(12, 4))
         ttk.Button(bar, text="📄 Test จาก PDF", command=self.test_from_pdf).pack(side="left", padx=4)
@@ -143,10 +155,12 @@ class AppPlus(mark_ui.App):
 
     def _show_verdict(self, verdict):
         ok = verdict == "OK"
-        color = OK_GREEN if ok else (NG_RED if verdict == "NG" else IDLE_GREY)
+        color = OK_GREEN if ok else (NG_RED if verdict == "NG" else
+                                     RETAKE_ORANGE if verdict == "RETAKE" else IDLE_GREY)
+        shown = "ถ่ายใหม่" if verdict == "RETAKE" else (verdict or "—")
         if self.big_verdict is not None:
             try:
-                self.big_verdict.config(text=verdict or "—", bg=color)
+                self.big_verdict.config(text=shown, bg=color)
             except Exception:
                 pass
         pn = self.__dict__.get("pn_result")
@@ -154,7 +168,7 @@ class AppPlus(mark_ui.App):
             try:
                 pn.config(highlightbackground=color, highlightcolor=color, highlightthickness=8)
                 if hasattr(pn, "title_var"):
-                    pn.title_var.set(f"ผลตรวจ : {verdict}" if verdict else "ผลตรวจ")
+                    pn.title_var.set(f"ผลตรวจ : {shown}" if verdict else "ผลตรวจ")
             except Exception:
                 pass
 
@@ -186,7 +200,8 @@ class AppPlus(mark_ui.App):
         try:
             with open(PLUS_SETTINGS, "w", encoding="utf-8") as f:
                 json.dump({"last_model": self.model.get() if self.model else "",
-                           "auto_save": bool(self.auto_save.get()) if self.auto_save else True},
+                           "auto_save": bool(self.auto_save.get()) if self.auto_save else True,
+                           "master_prep": bool(self.use_prep.get()) if self.use_prep is not None else True},
                           f, ensure_ascii=False, indent=2)
         except Exception:
             pass
@@ -271,6 +286,21 @@ class AppPlus(mark_ui.App):
         self.status.set(f"พบมาร์คใน PDF: กลับด้าน={'ใช่' if r['mirrored'] else 'ไม่'}  หมุน {r['angle']}°  "
                         f"จุดอ้างอิง {r['inliers']} ({r.get('quality', '')})  — กด ▶ ตรวจสอบ")
 
+    # ---------------------------------------------------------- v8: Master แบบ CAD
+    def prepared_master(self, master=None):
+        """คืน Master ที่ตัดเหลือเฉพาะมาร์ค (ขนาดเท่าเดิม) — ปิดติ๊กได้ที่ 'Master แบบ CAD: ตัดเฉพาะมาร์ค'"""
+        m = self.master_img if master is None else master
+        self._prep_msg = ""
+        if m is None or clean_master is None or self.use_prep is None or not self.use_prep.get():
+            return m
+        try:
+            out, info = clean_master(m)
+            self._prep_msg = info.get("msg", "") if info.get("changed") else ""
+            return out
+        except Exception as ex:
+            self._prep_msg = f"ตัด Master ไม่สำเร็จ ({ex}) — ใช้ Master เดิม"
+            return m
+
     # ---------------------------------------------------------- ตรวจ
     def run_inspect(self, frame=None):
         test = frame if frame is not None else self.test_img
@@ -278,10 +308,14 @@ class AppPlus(mark_ui.App):
             return super().run_inspect(frame)
         self._raw_test = test.copy()
         self._raw_master = self.master_img
+        m0 = self.prepared_master()
         try:
-            m2, t2, self._pol_msg = prepare_pair(self.master_img, test, self.pol_mode.get())
+            m2, t2, self._pol_msg = prepare_pair(m0, test, self.pol_mode.get())
         except Exception as ex:
-            m2, t2, self._pol_msg = self.master_img, test, f"แปลงสีไม่สำเร็จ ({ex}) — ใช้ภาพเดิม"
+            m2, t2, self._pol_msg = m0, test, f"แปลงสีไม่สำเร็จ ({ex}) — ใช้ภาพเดิม"
+        if self._prep_msg:
+            self._pol_msg = "  /  ".join(x for x in (self._prep_msg, self._pol_msg) if x)
+        self._used_master = m2
         self.master_img = m2
         try:
             return super().run_inspect(t2)
@@ -329,6 +363,8 @@ class AppPlus(mark_ui.App):
         master = self._raw_master if self._raw_master is not None else self.master_img
         if master is not None:
             _imwrite(os.path.join(folder, "1_master.png"), _stamp(master, head + "  MASTER", white))
+        if self._used_master is not None and self._used_master is not master:
+            _imwrite(os.path.join(folder, "1b_master_used.png"), _stamp(self._used_master, head + "  MASTER USED", (0, 0, 0)))
         if self._raw_test is not None:
             _imwrite(os.path.join(folder, "2_test.png"), _stamp(self._raw_test, head + "  TEST", white))
         if draw_result is not None and self.aligned is not None:
@@ -341,6 +377,7 @@ class AppPlus(mark_ui.App):
 
         bad = [r for r in rep.get("elements", []) if r.get("status") in ("MISSING", "PARTIAL")]
         info = dict(timestamp=stamp, model=model, verdict=verdict, align=rep.get("align_method"),
+                    note=rep.get("note", ""),
                     master_file=self.master_path.get(), test_file=self.test_path.get(),
                     color_conversion=self._pol_msg, n_missing=rep.get("n_missing"), n_partial=rep.get("n_partial"),
                     defects=[{k: r.get(k) for k in ("id", "kind", "status", "x", "y", "w", "h", "note")} for r in bad])

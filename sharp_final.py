@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-sharp_final.py v1 — ตัวตัดสินสุดท้ายของตัวตรวจคมชัด  *ไม่แก้ sharp_check / sharp_fix / sharp_loose / sharp_guard*
+sharp_final.py v1.1 — ตัวตัดสินสุดท้ายของตัวตรวจคมชัด  *ไม่แก้ sharp_check / sharp_fix / sharp_loose / sharp_guard*
 ถูกเรียกจาก mark_ui_sharp.py v1.8 / web_sharp.py v1.7 (บรรทัด import sharp_final)
 
+v1.1 (15/12/2026): Master แบบ CAD (มีเส้นส้ม/กรอบประแดง/Point a/เส้นบอกระยะ/รหัสวันที่) -> ตัดเหลือเฉพาะมาร์ค
+      ก่อนตรวจด้วย master_prep.py  (ปิดได้: "master_prep_on": false ใน sharp_config.json)
 แก้ 3 เรื่อง (ทดสอบกับภาพจริงชุด 56-62):
  1) ชิ้นงานดียังขึ้นส้ม/แดง
     สาเหตุหลัก (จากภาพ 58): กรอบที่ขึ้นส้ม/แดง = "ขีดเส้นประของกรอบ" ใน Master ที่เป็นรูปถ่ายกระดาษ
@@ -44,7 +46,7 @@ try:
 except Exception:
     pass
 
-FINAL_VERSION = "final v1"
+FINAL_VERSION = "final v1.1"
 FINAL_DEFAULT = {
     "final_on": True,
     "f_present": 0.30,        # ความเข้มหมึก (เทียบหมึกรอบข้าง) ที่ถือว่า "มีหมึก"
@@ -57,6 +59,7 @@ FINAL_DEFAULT = {
     "f_shift_px": 2,
     "f_noise_max": 0.35,      # บริเวณที่ภาพรบกวนสูง (สัญญาณ/noise ต่ำ) -> ไม่ตัดสินชิ้นนั้น (ไม่ขึ้นส้มผิด)
     "f_clean_view": True,     # ภาพผลพื้นขาวสะอาด (ตัวอ่อน/พื้นสี)
+    "master_prep_on": True,   # v1.1: Master แบบ CAD/PDF -> ตัดเหลือเฉพาะมาร์ค (master_prep.py)
 }
 COLOR = {"OK": (0, 170, 0), "PARTIAL": (0, 140, 255), "MISSING": (0, 0, 255), "SKIP": (150, 150, 150)}
 
@@ -480,6 +483,16 @@ def final_inspect(master_bgr, test_bgr, cfg=None, ignore_zones=None, debug_dir=N
         c.update({k: v for k, v in cfg.items() if k not in FINAL_DEFAULT})
     cfg = c
     master_bgr, test_bgr = _bgr(master_bgr), _bgr(test_bgr)
+    prep_note = ""
+    if cfg.get("master_prep_on", True):                 # v1.1: Master แบบ CAD -> เหลือเฉพาะมาร์ค
+        try:
+            from master_prep import clean_master
+            mp_img, mp_info = clean_master(master_bgr)
+            if mp_info.get("changed"):
+                master_bgr = _bgr(mp_img)
+                prep_note = mp_info.get("msg", "")
+        except Exception as ex:
+            prep_note = f"master_prep ใช้ไม่ได้ ({ex})"
     m0 = master_bgr
     try:
         m0, _ = SC.remove_master_color_frame(master_bgr)
@@ -487,7 +500,7 @@ def final_inspect(master_bgr, test_bgr, cfg=None, ignore_zones=None, debug_dir=N
         pass
     L = int(cfg.get("proc_long_side", 1400))
     frame, _ = SC._resize_long(m0, L)
-    notes = []
+    notes = [prep_note] if prep_note else []
     Ht, n_reg, mir = register(frame, test_bgr)
     t_al = None
     valid = np.full(frame.shape[:2], 255, np.uint8)

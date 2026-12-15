@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-mark_ui.py — ระบบตรวจมาร์คกระจก (AATH)   [v7 — จอ Argon Industria 10" / 1180x800]
+mark_ui.py — ระบบตรวจมาร์คกระจก (AATH)   [v8 — จอ Argon Industria 10" / 1180x800]
+v8 (15/12/2026): ผล "RETAKE" (จัดภาพไม่ได้) แสดงสีส้ม + ภาพ Test (ไม่ขึ้น NG มั่ว) / บันทึกผลไม่ error เมื่อไม่มีชิ้นส่วน
+                 ตัวจัดภาพใหม่ใน mark_match.py v8 (รองรับมาร์คกลับด้าน)
 
 v7 (แก้ "ตัวอักษรปกติขึ้นสีส้ม/NG ผิด" กับภาพถ่ายจริง):
   - หมึกดำโทนน้ำตาลในภาพถ่ายไม่ถูกลบเป็น "รอยปากกา" อีกต่อไป
@@ -10,7 +12,7 @@ v7 (แก้ "ตัวอักษรปกติขึ้นสีส้ม/N
   - นับเฉพาะ "เนื้อเส้นหายทั้งความหนา" ไม่นับเศษขอบจากภาพเลื่อน
   - หน้าตั้งค่ามีปุ่ม "คืนค่าเริ่มต้น"
 
-ไฟล์ที่ต้องอยู่โฟลเดอร์เดียวกัน: mark_match.py, glyph_check.py, pdf_master.py, camera.py
+ไฟล์ที่ต้องอยู่โฟลเดอร์เดียวกัน: mark_match.py, glyph_check.py, pdf_master.py, camera.py (+ master_prep.py ใช้ผ่าน mark_ui_plus)
 """
 import csv
 import json
@@ -190,7 +192,7 @@ class App(tk.Tk):
     def _build(self):
         hdr = tk.Frame(self, bg=NAVY, height=30)
         hdr.pack(fill="x"); hdr.pack_propagate(False)
-        tk.Label(hdr, text="ระบบตรวจมาร์คกระจก — AATH  (v7)", bg=NAVY, fg="white",
+        tk.Label(hdr, text="ระบบตรวจมาร์คกระจก — AATH  (v8)", bg=NAVY, fg="white",
                  font=F(11, "bold")).pack(side="left", padx=10)
 
         fr = tk.Frame(self, bg=CARD); fr.pack(fill="x", padx=6, pady=(4, 2))
@@ -502,9 +504,16 @@ class App(tk.Tk):
         self.busy = False
         rep, ov, aligned, *_ = res
         self.report, self.overlay, self.aligned = rep, ov, aligned
-        self.verdict.config(text=rep["verdict"], bg=GREEN if rep["verdict"] == "OK" else RED)
+        v = rep["verdict"]
+        self.verdict.config(text=v, bg=GREEN if v == "OK" else ("#ef8a00" if v == "RETAKE" else RED))
+        if v == "RETAKE":                                   # v8: จัดภาพไม่ได้ -> แสดงภาพ Test + เหตุผล
+            self.pn_result.set(aligned)
+            self.summary.config(text=f"⚠ ถ่ายใหม่ — {rep.get('note', '')}  |  {rep['align_method']}")
+            self.fill_table()
+            self.status.set(f"ตรวจเสร็จ {time.strftime('%H:%M:%S')} — จัดภาพไม่ได้ (ไม่ตัดสิน NG)")
+            return
         self.refresh_result()
-        warn = "  ⚠ align ไม่สำเร็จ ผลไม่น่าเชื่อถือ" if "RESIZE" in rep["align_method"] else ""
+        warn = "  ⚠ align ไม่สำเร็จ ผลไม่น่าเชื่อถือ" if ("RESIZE" in rep["align_method"] or "FAIL" in rep["align_method"]) else ""
         self.summary.config(text=(f"ผล {rep['verdict']}  |  ชิ้นส่วน {rep['n_elements']}  หายทั้งชิ้น {rep['n_missing']}  "
                                   f"จางขาดหาย {rep['n_partial']}  ข้าม {rep['n_skip']}  |  align {rep['align_method']}{warn}"))
         self.fill_table()
@@ -541,9 +550,10 @@ class App(tk.Tk):
         cv2.imencode(".png", self.overlay)[1].tofile(os.path.join(d, f"overlay_{ts}.png"))
         json.dump({k: v for k, v in self.report.items() if k != "params"},
                   open(os.path.join(d, f"report_{ts}.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-        with open(os.path.join(d, f"elements_{ts}.csv"), "w", newline="", encoding="utf-8-sig") as fh:
-            w = csv.DictWriter(fh, fieldnames=list(self.report["elements"][0].keys()))
-            w.writeheader(); w.writerows(self.report["elements"])
+        if self.report["elements"]:
+            with open(os.path.join(d, f"elements_{ts}.csv"), "w", newline="", encoding="utf-8-sig") as fh:
+                w = csv.DictWriter(fh, fieldnames=list(self.report["elements"][0].keys()))
+                w.writeheader(); w.writerows(self.report["elements"])
         self.status.set(f"บันทึกผลที่ {d}")
 
     # ---------------------------------------------------------------- camera
