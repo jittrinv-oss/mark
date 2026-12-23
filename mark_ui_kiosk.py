@@ -4,7 +4,6 @@
 mark_ui_kiosk.py v4 — เปิดโปรแกรมตรวจมาร์ค (mark_ui_plus) แบบเต็มจอ + จัดภาพก่อนตรวจ (prealign)
 ไม่แก้ไขไฟล์เดิม
 
-v4: ด่านจัดภาพใช้ Master ที่ตัดเหลือเฉพาะมาร์ค (master_prep.py) — แบบ CAD ที่มีเส้น/ข้อความเกินไม่ทำให้จัดภาพผิด
 v2: ด่านก่อนตรวจ (prealign.py) — จัดภาพ Test ให้ตรง Master, จับคู่ไม่ได้ -> "ถ่ายใหม่"
 v3: ตัวหนังสือภาษาไทยใหญ่และชัดขึ้น
     - เลือกฟอนต์ไทยที่มีในเครื่องเอง (Pi: Noto Sans Thai / Loma / Garuda, Windows: Leelawadee UI / Tahoma)
@@ -15,8 +14,8 @@ v3: ตัวหนังสือภาษาไทยใหญ่และช�
   F11 = สลับเต็มจอ / Esc = ออกจากเต็มจอ
   ไม่ใช้ด่านก่อนตรวจ:  python mark_ui_kiosk.py --no-prealign
 """
+from mi_log import log_exc
 import sys
-import tkinter as tk
 from tkinter import ttk
 from tkinter import font as tkfont
 
@@ -77,7 +76,7 @@ class KioskApp(Base):
             try:
                 tkfont.nametofont(name).configure(family=fam, size=FONT_SIZE)
             except Exception:
-                pass
+                log_exc("mark_ui_kiosk.py:_bigger_ui")
         self.option_add("*TCombobox*Listbox.font", F(FONT_SIZE))
 
         st = ttk.Style(self)
@@ -106,7 +105,7 @@ class KioskApp(Base):
                         size = FONT_SIZE
                     c.configure(font=(fam, size, act.get("weight", "normal")))
                 except Exception:
-                    pass
+                    log_exc("mark_ui_kiosk.py:_restyle")
             if cls in ("TButton", "TCheckbutton", "TRadiobutton", "TCombobox", "TEntry", "Label", "Entry"):
                 for mgr in ("pack", "grid"):
                     try:
@@ -116,13 +115,13 @@ class KioskApp(Base):
                                 continue                      # ป้าย OK/NG ใหญ่ — ไม่แตะ
                             getattr(c, mgr + "_configure")(padx=2, pady=1)
                     except Exception:
-                        pass
+                        log_exc("mark_ui_kiosk.py:_restyle")
             if cls == "Label":
                 try:
                     if tkfont.Font(font=c.cget("font")).actual().get("size", 9) < KEEP_BIG:
                         c.configure(padx=PAD, pady=1)
                 except Exception:
-                    pass
+                    log_exc("mark_ui_kiosk.py:_restyle")
             self._restyle(c, fam)
 
     # ------------------------------------------------------------ ด่านก่อนตรวจ (v2)
@@ -132,13 +131,13 @@ class KioskApp(Base):
             try:
                 lbl.config(text=text, bg=color)
             except Exception:
-                pass
+                log_exc("mark_ui_kiosk.py:_big")
         pn = self.__dict__.get("pn_result")
         if pn is not None:
             try:
                 pn.config(highlightbackground=color, highlightcolor=color, highlightthickness=8)
             except Exception:
-                pass
+                log_exc("mark_ui_kiosk.py:_big")
 
     def run_inspect(self, frame=None):
         test = frame if frame is not None else self.test_img
@@ -146,13 +145,15 @@ class KioskApp(Base):
         if not USE_PREALIGN or self.busy or test is None or self.master_img is None:
             return super().run_inspect(frame)
         m_pre = self.master_img
-        if hasattr(self, "prepared_master"):          # v4: ใช้ Master ที่ตัดเหลือเฉพาะมาร์ค (แบบ CAD)
+        if hasattr(self, "prepared_master"):          # v4: ใช้ Master ที่ตัดเหลือเฉพาะมาร์ค
             try:
                 m_pre = self.prepared_master()
             except Exception:
                 m_pre = self.master_img
         try:
-            r = prealign(m_pre, test)
+            # frame จากกล้อง = camera, ไม่งั้นใช้ที่มาของภาพ Test ที่โหลดไว้ (pdf / camera)
+            source = "camera" if frame is not None else self.__dict__.get("_test_source", "camera")
+            r = prealign(m_pre, test, source=source)
         except Exception as ex:
             self._pre_msgs = [f"จัดภาพล่วงหน้าไม่สำเร็จ ({ex}) — ใช้วิธีเดิม"]
             return super().run_inspect(frame)
@@ -177,7 +178,7 @@ class KioskApp(Base):
             if els and len(bad) / len(els) > 0.30:
                 msgs.append(f"⚠ NG {len(bad)}/{len(els)} ชิ้น — อาจเป็นคนละโมเดล หรือภาพไม่ชัด ตรวจ Master ก่อน")
         except Exception:
-            pass
+            log_exc("mark_ui_kiosk.py:_on_result")
         if msgs:
             self.status.set(self.status.get() + "   |   " + "   |   ".join(msgs))
 
@@ -187,13 +188,13 @@ def maximize(app):
     try:
         app.minsize(1, 1)
     except Exception:
-        pass
+        log_exc("mark_ui_kiosk.py:maximize")
     for how in (lambda: app.attributes("-zoomed", True), lambda: app.state("zoomed")):
         try:
             how()
             break
         except Exception:
-            pass
+            log_exc("mark_ui_kiosk.py:maximize")
     else:
         app.geometry(f"{app.winfo_screenwidth()}x{app.winfo_screenheight()}+0+0")
     if FULLSCREEN:
@@ -220,7 +221,7 @@ def main():
         try:
             app.status.set("⚠ ไม่พบฟอนต์ไทย — บน Pi พิมพ์: sudo apt install fonts-thai-tlwg fonts-noto-core")
         except Exception:
-            pass
+            log_exc("mark_ui_kiosk.py:leave")
     app.mainloop()
 
 

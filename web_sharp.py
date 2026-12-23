@@ -16,14 +16,9 @@ from http.server import ThreadingHTTPServer
 import numpy as np
 import cv2
 import web_app as W
-import sharp_check as SC
-try:
-    import sharp_fix  # noqa: F401
-except Exception as _ex:
-    print("sharp_fix:", _ex)
-import sharp_loose  # noqa: F401  loose v3 (ลดส้ม/แดง — ไม่แก้)
-import sharp_guard  # noqa: F401  guard v1 (สำรอง)
-import sharp_final  # noqa: F401  final v1 (ตัวตัดสินสุดท้าย)
+import sharp_final  # noqa: F401  จุดเริ่มต้นเดียวของตัวตรวจ (โหลด sharp_check + fix + loose + guard ตามลำดับเอง)
+import sharp_check as SC  # SC.inspect / SC.load_config = ของ sharp_final แล้ว
+from mi_log import unique_path
 
 CROP_JS = r"""
 <script>
@@ -136,14 +131,15 @@ def run_sharp(model, mdata, mname, tdata, tname, use_last, fields):
     mdl = W.safe_name(model)
     now = time.localtime()
     folder = os.path.join(W.RESULTS, mdl, time.strftime("%Y%m%d", now), time.strftime("%H%M%S", now) + "_web_sharp")
-    r = SC.inspect(master, test, cfg, W.load_ignores(model), folder + "_debug" if cfg.get("debug_save") else None, True)
+    r = SC.inspect(master, test, cfg, W.load_ignores(model),
+                   unique_path(folder + "_debug") if cfg.get("debug_save") else None, True)
     verdict = "NG" if r["verdict"] == "RETAKE" else r["verdict"]
     msgs += ["ตัวตรวจคมชัด"] + list(r.get("notes", []))
     out = dict(verdict=verdict, msgs=msgs, result=r.get("overlay"), master=master, test=test, folder=None,
                secs=time.time() - t0)
     rep = r.get("report")
     if rep is not None:
-        folder = folder.replace("_web_sharp", f"_{verdict}_web_sharp")
+        folder = unique_path(folder.replace("_web_sharp", f"_{verdict}_web_sharp"))   # ไม่ทับผลเดิมในวินาทีเดียวกัน
         os.makedirs(folder, exist_ok=True)
         W.imwrite(os.path.join(folder, "1_master.png"), master)
         W.imwrite(os.path.join(folder, "2_test.png"), test)
@@ -204,6 +200,7 @@ def main():
     print(f"โปรแกรมตรวจมาร์ค (เว็บ + ตัวตรวจคมชัด v1.7, {SC.VERSION}) พร้อมแล้ว:")
     for ip in W.local_ips():
         print(f"   http://{ip}:{port}")
+    W.print_pin_status()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

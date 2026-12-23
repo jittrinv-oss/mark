@@ -40,6 +40,13 @@ def _render(path, long_side, clip=None, page_no=0):
         doc.close()
 
 
+def load_pdf_page(path, page_no=0, target_long_side=3000):
+    """Render the entire PDF page, preserving content for manual cropping."""
+    image, scale, origin = _render(path, target_long_side, page_no=page_no)
+    return image, dict(page_no=page_no, render_scale=scale, origin=origin,
+                       method="full_page_manual_crop")
+
+
 def _red_mask(bgr, diff=40):
     b, g, r = [c.astype(np.int16) for c in cv2.split(bgr)]
     return ((r - np.maximum(g, b)) > diff).astype(np.uint8)

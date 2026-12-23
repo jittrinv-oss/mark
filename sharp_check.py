@@ -16,6 +16,7 @@ v1.2 (แก้จากผลทดสอบหน้างาน):
   5) ไม่ตรวจรอยปากกา (น้ำเงิน/ม่วง) ที่ขีดเขียนบนชิ้นงาน
   6) ไม่ตรวจรหัสวันที่ "1 2 4 8" (2 แถวล่าง ตัวเลขเรียงห่าง ๆ — ตัวเลขหาย/จุดปากกา = ปกติ)
 """
+from mi_log import log_exc
 import json
 import math
 import os
@@ -142,7 +143,7 @@ def save_config(cfg):
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)
     except Exception:
-        pass
+        log_exc("sharp_check.py:save_config")
 
 
 # ===================================================================== utils
@@ -373,7 +374,7 @@ def find_qr(gray, binm, cfg):
             p = pts.reshape(-1, 2)
             boxes.append((p[:, 0].min(), p[:, 1].min(), p[:, 0].max(), p[:, 1].max()))
     except Exception:
-        pass
+        log_exc("sharp_check.py:find_qr")
     if not boxes:
         cnts, hier = cv2.findContours(binm, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
         cands = []

@@ -16,6 +16,7 @@ v3 (แก้ "loose v2 error: OpenCV ... Invalid number of channels ... scn is 
     - ไม่มีกรอบม่วง / ไม่มีถ่ายใหม่
     - กรอบ OK สีเขียวแสดงอัตโนมัติ
 """
+from mi_log import log_exc
 import math
 import numpy as np
 import cv2
@@ -166,7 +167,7 @@ if not getattr(SC, "_LOOSE3", False):
             try:
                 SC.save_config(cfg)
             except Exception:
-                pass
+                log_exc("sharp_loose.py:load_config")
         for k, v in LOOSE_DEFAULT.items():
             cfg.setdefault(k, v)
         for k in ("match_min", "match_min_small", "match_min_big"):

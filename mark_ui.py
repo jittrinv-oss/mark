@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-mark_ui.py — ระบบตรวจมาร์คกระจก (AATH)   [v8 — จอ Argon Industria 10" / 1180x800]
-v8 (15/12/2026): ผล "RETAKE" (จัดภาพไม่ได้) แสดงสีส้ม + ภาพ Test (ไม่ขึ้น NG มั่ว) / บันทึกผลไม่ error เมื่อไม่มีชิ้นส่วน
-                 ตัวจัดภาพใหม่ใน mark_match.py v8 (รองรับมาร์คกลับด้าน)
+mark_ui.py — ระบบตรวจมาร์คกระจก (AATH)   [v7 — จอ Argon Industria 10" / 1180x800]
 
 v7 (แก้ "ตัวอักษรปกติขึ้นสีส้ม/NG ผิด" กับภาพถ่ายจริง):
   - หมึกดำโทนน้ำตาลในภาพถ่ายไม่ถูกลบเป็น "รอยปากกา" อีกต่อไป
@@ -12,8 +10,9 @@ v7 (แก้ "ตัวอักษรปกติขึ้นสีส้ม/N
   - นับเฉพาะ "เนื้อเส้นหายทั้งความหนา" ไม่นับเศษขอบจากภาพเลื่อน
   - หน้าตั้งค่ามีปุ่ม "คืนค่าเริ่มต้น"
 
-ไฟล์ที่ต้องอยู่โฟลเดอร์เดียวกัน: mark_match.py, glyph_check.py, pdf_master.py, camera.py (+ master_prep.py ใช้ผ่าน mark_ui_plus)
+ไฟล์ที่ต้องอยู่โฟลเดอร์เดียวกัน: mark_match.py, glyph_check.py, pdf_master.py, camera.py
 """
+from mi_log import log_exc
 import csv
 import json
 import os
@@ -28,7 +27,7 @@ import cv2
 
 from glyph_check import inspect_glyph, draw_result, DEFAULT_P
 from mark_match import auto_detect_crop
-from pdf_master import load_pdf_mark
+from pdf_master import load_pdf_page
 from camera import list_cameras, open_camera
 
 APP = "ระบบตรวจมาร์คกระจก — AATH"
@@ -46,7 +45,7 @@ def _fix_windows_dpi():
         except Exception:
             ctypes.windll.user32.SetProcessDPIAware()
     except Exception:
-        pass
+        log_exc("mark_ui.py:_fix_windows_dpi")
 
 
 _fix_windows_dpi()
@@ -151,7 +150,7 @@ class App(tk.Tk):
                 if k in self.p:
                     self.p[k].set(v)
         except Exception:
-            pass
+            log_exc("mark_ui.py:_load_settings")
 
     def _save_settings(self):
         try:
@@ -159,7 +158,7 @@ class App(tk.Tk):
             d["_version"] = 7
             json.dump(d, open(SETTINGS_FILE, "w", encoding="utf-8"), indent=2)
         except Exception:
-            pass
+            log_exc("mark_ui.py:_save_settings")
 
     def reset_settings(self):
         for k, v in DEFAULT_P.items():
@@ -296,9 +295,8 @@ class App(tk.Tk):
     # ---------------------------------------------------------------- master / test
     def _read_master(self, p):
         if p.lower().endswith(".pdf"):
-            img, info = load_pdf_mark(p)
-            self.p["check_dash"].set(False)
-            return img, f"PDF → Auto-zoom MARK PATTERN สำเร็จ ({info['method']}, พบกรอบประ {info['n_boxes']} กรอบ)"
+            img, info = load_pdf_page(p)
+            return img, "PDF: full page loaded - select the Master crop manually"
         img = imread_u(p)
         if img is None:
             raise RuntimeError("อ่านภาพไม่ได้")
@@ -318,6 +316,13 @@ class App(tk.Tk):
             self.status.set("โหลด Master ไม่สำเร็จ"); return
         self._set_master(img, keep_full=True)
         self.status.set(msg)
+        if p.lower().endswith(".pdf"):
+            self.draw_kind.set("crop")
+            notebook = getattr(self, "modern_notebook", None)
+            pages = getattr(self, "modern_pages", [])
+            if notebook is not None and len(pages) > 1:
+                notebook.select(pages[1])
+                self.after_idle(self.draw_edit)
 
     def _set_master(self, img, keep_full=False):
         self.master_img = img
@@ -535,9 +540,9 @@ class App(tk.Tk):
         for r in rep["elements"]:
             if bad_only and r["status"] in ("OK", "SKIP"):
                 continue
-            loss = None if r["cov"] is None else 1 - r["cov"]
+            loss = None if r.get("cov") is None else 1 - r["cov"]
             self.tree.insert("", "end", tags=(r["status"],), values=(
-                r["id"], r["kind"], r["status"], f(loss), f(r["vfrac"]), f(r["hfrac"]),
+                r["id"], r["kind"], r["status"], f(loss), f(r.get("vfrac")), f(r.get("hfrac")),
                 f'({r["x"]},{r["y"]}) {r["w"]}x{r["h"]}', r["note"]))
 
     def save_result(self):

@@ -10,6 +10,7 @@ camera.py v2 — ค้นหาและเปิดกล้อง USB (Window
   - ทดสอบ:  python camera.py          (แสดงรายการกล้อง)
             python camera.py --test 1 (ทดสอบกล้อง index 1 ทุกความละเอียด + บันทึก snapshot)
 """
+from mi_log import log_exc
 import glob
 import os
 import sys
@@ -70,7 +71,7 @@ def _apply_mode(cap, w, h, fourcc="MJPG"):
     try:
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     except Exception:
-        pass
+        log_exc("camera.py:_apply_mode")
 
 
 def _backends():
@@ -161,7 +162,7 @@ def open_camera(index, backend_id=None, width=2560, height=1440, verbose=False):
             try:
                 cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)
             except Exception:
-                pass
+                log_exc("camera.py:open_camera")
             if best_size is None or size[0] > best_size[0]:
                 if best_cap is not None:
                     best_cap.release()

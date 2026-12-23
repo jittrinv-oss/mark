@@ -8,12 +8,12 @@ web_app.py v2 — ใช้โปรแกรมตรวจมาร์คผ�
 ทำไมต้องเป็นเว็บ: iPad รันโปรแกรมหน้าจอ Tkinter / OpenCV แบบ Windows-Pi ไม่ได้
   -> ให้ Pi (หรือ PC) เป็นเครื่องประมวลผล แล้ว iPad เปิดหน้าเว็บ ถ่ายรูป/เลือกไฟล์ ส่งไปตรวจ
 
-v2 (15/12/2026): Master แบบ CAD ตัดเหลือเฉพาะมาร์ค (master_prep.py) + จัดภาพไม่ได้ -> "ถ่ายใหม่"
 ใช้แค่ Python มาตรฐาน (ไม่ต้องติดตั้งอะไรเพิ่ม)
 รัน:  python web_app.py            (พอร์ต 8080)
       python web_app.py 8090       (เปลี่ยนพอร์ต)
 iPad: เปิด Safari ไปที่  http://<IP ของ Pi>:8080   (iPad กับ Pi ต้องอยู่วง Wi-Fi/LAN เดียวกัน)
 """
+from mi_log import log_exc
 import base64
 import csv
 import html
@@ -45,6 +45,7 @@ def _opt(name):
     try:
         return __import__(name)
     except Exception:
+        log_exc(f"web_app: import {name}")
         return None
 
 
@@ -52,7 +53,7 @@ glyph_check = _opt("glyph_check")
 pdf_master = _opt("pdf_master")
 pdf_autofind = _opt("pdf_autofind")
 prealign = _opt("prealign")
-test_polarity = _opt("test_polarity")
+test_polarity = _opt("polarity")   # โมดูล polarity.py (เดิมชื่อ test_polarity.py)
 master_prep = _opt("master_prep")
 
 
@@ -146,6 +147,7 @@ def run_check(model, master_bytes, master_name, test_bytes, test_name, use_last)
         if test is None:
             raise RuntimeError("อ่านไฟล์ Test ไม่ได้")
     raw_test = test.copy()
+    test_source = "pdf" if is_pdf(test_bytes, test_name) else "camera"
 
     # ---- v2: Master แบบ CAD -> ตัดเหลือเฉพาะมาร์ค (master_prep.py)
     if master_prep is not None:
@@ -159,7 +161,7 @@ def run_check(model, master_bytes, master_name, test_bytes, test_name, use_last)
 
     # ---- ส่วนเสริมก่อนตรวจ (เหมือน kiosk)
     if prealign is not None:
-        pr = prealign.prealign(master, test)
+        pr = prealign.prealign(master, test, source=test_source)
         if not pr["ok"]:
             return dict(verdict="ถ่ายใหม่", msgs=msgs + pr["problems"], result=None,
                         master=master, test=raw_test, folder=None)
@@ -250,7 +252,7 @@ def page_form(model="", note=""):
             f'<span class="small">(ไม่ต้องเลือกใหม่)</span></label>') if has_last else ""
     mods = ", ".join(n for n, m in (("glyph_check", glyph_check), ("pdf_master", pdf_master),
                                      ("pdf_autofind", pdf_autofind), ("prealign", prealign),
-                                     ("test_polarity", test_polarity)) if m is None)
+                                     ("polarity", test_polarity)) if m is None)
     warn = f'<p class="msg" style="color:#d62828">⚠ ไม่พบไฟล์: {html.escape(mods)}</p>' if mods else ""
     return f"""<!doctype html><html lang="th"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>ตรวจมาร์ค</title><style>{CSS}</style></head>
@@ -304,7 +306,60 @@ def parse_multipart(handler):
     return fields, files
 
 
+PIN_FILE = os.path.join(BASE, "web_pin.txt")
+
+
+def web_pin():
+    """PIN ของหน้าเว็บ: ตัวแปรแวดล้อม MARKINSPECT_PIN หรือบรรทัดแรกของ web_pin.txt (ว่าง = ไม่ใช้ PIN)"""
+    pin = os.environ.get("MARKINSPECT_PIN", "").strip()
+    if not pin and os.path.exists(PIN_FILE):
+        try:
+            with open(PIN_FILE, encoding="utf-8-sig") as f:
+                pin = (f.readline() or "").strip()
+        except Exception:
+            log_exc("web_app: read web_pin.txt")
+    return pin
+
+
+def pin_ok(headers, pin):
+    """HTTP Basic Auth: ชื่อผู้ใช้อะไรก็ได้ รหัสผ่าน = PIN (iPad/มือถือ ขึ้นช่องให้กรอกเอง)"""
+    if not pin:
+        return True
+    import base64 as _b64
+    import hmac
+    auth = headers.get("Authorization", "") or ""
+    if not auth.startswith("Basic "):
+        return False
+    try:
+        _, _, given = _b64.b64decode(auth[6:].strip()).decode("utf-8", "replace").partition(":")
+    except Exception:
+        return False
+    return hmac.compare_digest(given.encode("utf-8"), pin.encode("utf-8"))
+
+
+def print_pin_status():
+    if web_pin():
+        print("PIN: เปิดใช้ (เบราว์เซอร์จะถามรหัสผ่าน — ชื่อผู้ใช้ใส่อะไรก็ได้)")
+    else:
+        print(f"⚠ PIN: ไม่ได้ตั้ง — ทุกเครื่องในวง LAN ส่งงานตรวจได้. ตั้ง PIN: เขียนตัวเลขลงไฟล์ {PIN_FILE}")
+
+
 class Handler(BaseHTTPRequestHandler):
+    def parse_request(self):
+        """ตรวจ PIN ก่อนทุกคำขอ (GET/POST รวมคลาสลูก เช่น web_sharp.Handler)"""
+        if not super().parse_request():
+            return False
+        if pin_ok(self.headers, web_pin()):
+            return True
+        body = "ต้องใส่ PIN (ช่องรหัสผ่าน)".encode("utf-8")
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="MarkInspect", charset="UTF-8"')
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return False
+
     def _send(self, html_text, code=200):
         b = html_text.encode("utf-8")
         self.send_response(code)
@@ -343,7 +398,7 @@ def local_ips():
         ips.add(s.getsockname()[0])
         s.close()
     except Exception:
-        pass
+        log_exc("web_app.py:local_ips")
     return sorted(ips) or ["<IP ของเครื่องนี้>"]
 
 
@@ -353,6 +408,7 @@ def main():
     print("โปรแกรมตรวจมาร์ค (เว็บ) พร้อมแล้ว — เปิดบน iPad / มือถือ:")
     for ip in local_ips():
         print(f"   http://{ip}:{port}")
+    print_pin_status()
     print("ปิด: กด Ctrl+C")
     try:
         srv.serve_forever()

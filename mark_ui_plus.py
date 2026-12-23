@@ -3,7 +3,7 @@
 """
 mark_ui_plus.py — โปรแกรมตรวจมาร์คเดิม (mark_ui.py) + ส่วนเสริม  [plus v8]
 ไม่แก้ไขไฟล์เดิม:
-  1) มาร์คบนสกรีนสี (test_polarity.py) — แปลง Master+Test เป็นขาวดำ
+  1) มาร์คบนสกรีนสี (polarity.py — เดิมชื่อ test_polarity.py) — แปลง Master+Test เป็นขาวดำ
   2) ช่อง "โมเดล" — เก็บผลแยกโฟลเดอร์ตามโมเดล (จำโมเดลล่าสุด)
   3) บันทึกผลอัตโนมัติ: results/<โมเดล>/YYYYMMDD/HHMMSS_OK|NG/
   4) ปุ่ม "เปิดโฟลเดอร์ผล"
@@ -13,6 +13,7 @@ mark_ui_plus.py — โปรแกรมตรวจมาร์คเดิม
          - กรอบช่อง "ผลตรวจ" เป็นสีเขียว (OK) / แดง (NG) หนาชัด
          - ปุ่มพื้นเหลือง ตัวหนังสือดำ (อ่านง่ายกว่าพื้นน้ำเงิน)
 """
+from mi_log import log_exc
 import csv
 import json
 import os
@@ -27,10 +28,10 @@ import cv2
 import numpy as np
 
 import mark_ui
-from test_polarity import MODES, prepare_pair
+from polarity import MODES, prepare_pair
 try:
     from master_prep import clean_master
-except Exception as _ex:                       # ไม่มีไฟล์ -> ทำงานแบบเดิม
+except Exception as _ex:
     print("master_prep:", _ex)
     clean_master = None
 
@@ -137,7 +138,7 @@ class AppPlus(mark_ui.App):
                    background=[("pressed", YELLOW_D), ("active", "#FFE45C"), ("disabled", "#d9d9d9")],
                    foreground=[("disabled", "#888888"), ("!disabled", BLACK)])
         except Exception:
-            pass
+            log_exc("mark_ui_plus.py:_yellow_buttons")
 
     def _build_big_verdict(self):
         """ป้าย OK / NG ตัวใหญ่ ด้านขวาของแถบด้านบน (พื้นที่ว่าง) — ใต้หัวโปรแกรม"""
@@ -162,7 +163,7 @@ class AppPlus(mark_ui.App):
             try:
                 self.big_verdict.config(text=shown, bg=color)
             except Exception:
-                pass
+                log_exc("mark_ui_plus.py:_show_verdict")
         pn = self.__dict__.get("pn_result")
         if pn is not None:
             try:
@@ -170,7 +171,7 @@ class AppPlus(mark_ui.App):
                 if hasattr(pn, "title_var"):
                     pn.title_var.set(f"ผลตรวจ : {shown}" if verdict else "ผลตรวจ")
             except Exception:
-                pass
+                log_exc("mark_ui_plus.py:_show_verdict")
 
     # ---------------------------------------------------------- โมเดล
     def _known_models(self):
@@ -204,7 +205,7 @@ class AppPlus(mark_ui.App):
                            "master_prep": bool(self.use_prep.get()) if self.use_prep is not None else True},
                           f, ensure_ascii=False, indent=2)
         except Exception:
-            pass
+            log_exc("mark_ui_plus.py:_save_plus")
 
     # ---------------------------------------------------------- ถ่าย Master จากกล้อง
     def capture_master(self):
@@ -238,6 +239,8 @@ class AppPlus(mark_ui.App):
             self.toggle_camera()
         self.test_img = img
         self.test_path.set(path)
+        # ที่มาของภาพ Test (ใช้โดย prealign: PDF คมอยู่แล้ว ไม่เตือนขนาดมาร์ค)
+        self._test_source = "pdf" if str(path).lower().endswith(".pdf") else "camera"
         self._show_verdict("")
         pn = self.__dict__.get("pn_test")
         if pn is not None and hasattr(pn, "title_var"):
@@ -288,7 +291,7 @@ class AppPlus(mark_ui.App):
 
     # ---------------------------------------------------------- v8: Master แบบ CAD
     def prepared_master(self, master=None):
-        """คืน Master ที่ตัดเหลือเฉพาะมาร์ค (ขนาดเท่าเดิม) — ปิดติ๊กได้ที่ 'Master แบบ CAD: ตัดเฉพาะมาร์ค'"""
+        """Master ที่ตัดเหลือเฉพาะมาร์ค (ขนาดเท่าเดิม) — ปิดได้ที่ติ๊ก 'Master แบบ CAD: ตัดเฉพาะมาร์ค'"""
         m = self.master_img if master is None else master
         self._prep_msg = ""
         if m is None or clean_master is None or self.use_prep is None or not self.use_prep.get():
@@ -327,7 +330,7 @@ class AppPlus(mark_ui.App):
         try:
             self._show_verdict(self.report.get("verdict", ""))
         except Exception:
-            pass
+            log_exc("mark_ui_plus.py:_on_result")
         extra = [self._pol_msg] if self._pol_msg else []
         if self.auto_save is not None and self.auto_save.get():
             try:
@@ -367,7 +370,9 @@ class AppPlus(mark_ui.App):
             _imwrite(os.path.join(folder, "1b_master_used.png"), _stamp(self._used_master, head + "  MASTER USED", (0, 0, 0)))
         if self._raw_test is not None:
             _imwrite(os.path.join(folder, "2_test.png"), _stamp(self._raw_test, head + "  TEST", white))
-        if draw_result is not None and self.aligned is not None:
+        if str(rep.get("engine", "")).startswith("final") and self.overlay is not None:
+            res_img = self.overlay.copy()
+        elif draw_result is not None and self.aligned is not None:
             res_img = draw_result(self.aligned, rep.get("elements", []), rep.get("extras", []), self.ignores, True)
         else:
             res_img = self.overlay
@@ -377,10 +382,17 @@ class AppPlus(mark_ui.App):
 
         bad = [r for r in rep.get("elements", []) if r.get("status") in ("MISSING", "PARTIAL")]
         info = dict(timestamp=stamp, model=model, verdict=verdict, align=rep.get("align_method"),
-                    note=rep.get("note", ""),
                     master_file=self.master_path.get(), test_file=self.test_path.get(),
                     color_conversion=self._pol_msg, n_missing=rep.get("n_missing"), n_partial=rep.get("n_partial"),
                     defects=[{k: r.get(k) for k in ("id", "kind", "status", "x", "y", "w", "h", "note")} for r in bad])
+        info.update(quadrant_min_score=rep.get("quadrant_min_score"),
+                    quadrant_check_enabled=rep.get("quadrant_check_enabled",False),
+                    character_quadrants=[dict(id=e["id"],x=e["x"],y=e["y"],status=e["status"],quadrants=e["quadrants"])
+                                         for e in rep.get("elements",[]) if e.get("quadrants")])
+        info.update(qr_results=rep.get("qr_results", []), notes=rep.get("notes", []), align_inliers=rep.get("align_inliers"),
+                    inspection_valid=rep.get("inspection_valid"), inspection_complete=rep.get("inspection_complete"),
+                    retry_required=rep.get("retry_required"), n_unclear=rep.get("n_unclear", 0),
+                    unclear_elements=[r for r in rep.get("elements", []) if r.get("unclear")])
         with open(os.path.join(folder, "report.json"), "w", encoding="utf-8") as f:
             json.dump(info, f, indent=2, ensure_ascii=False)
 

@@ -53,10 +53,7 @@ def to_ink_mask(bgr, drop_pen=True, C=15, min_blob=8, valid=None):
 
 # ------------------------------------------------------------------ v8: จับคู่แบบทนกลับด้าน/ต่างสี
 def _ink_gray(bgr, long_side=None):
-    """
-    ภาพ -> แผนที่หมึก (หมึก = ดำ, พื้น = ขาว) ไม่สนสี/ขั้ว
-    ใช้หาจุดเด่น: ตัวดำบนกระดาษ (Master จาก CAD) กับ ตัวเทาบนกระจก (ภาพถ่าย) จับคู่กันได้
-    """
+    """ภาพ -> แผนที่หมึก (หมึก=ดำ พื้น=ขาว) ไม่สนสี/ขั้ว: ตัวดำบนกระดาษ จับคู่กับ ตัวเทาบนกระจก ได้"""
     g = bgr if bgr.ndim == 2 else cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     s = 1.0
     if long_side:
@@ -79,7 +76,6 @@ def _detector(nfeat=6000):
 
 
 def _sane(H, src_shape, dst_shape):
-    """ตรวจว่า homography สมเหตุสมผล (ไม่บิดไขว้ / ไม่ยุบ / ไม่ใหญ่เกิน)"""
     if H is None or not np.isfinite(H).all():
         return False
     h, w = src_shape[:2]
@@ -95,11 +91,7 @@ def _sane(H, src_shape, dst_shape):
 
 
 def _orb_h(src_bgr, dst_bgr, nfeat=6000, ratio=0.78, min_match=12, thr=4.0, mirror=True):
-    """
-    หา homography src -> dst
-    v8: ใช้ SIFT (ถ้ามี) บน "แผนที่หมึก" + ลองภาพกลับด้าน (มองมาร์คจากอีกด้านของกระจก)
-        + ตรวจความสมเหตุสมผล  คืน (H, inliers, src_pts, dst_pts) — H รวมการกลับด้านแล้ว
-    """
+    """homography src -> dst  v8: SIFT บนแผนที่หมึก + ลองภาพกลับด้าน + ตรวจความสมเหตุสมผล"""
     LS = 1400
     a, sa = _ink_gray(src_bgr, LS if max(src_bgr.shape[:2]) > LS or max(src_bgr.shape[:2]) < 700 else None)
     b, sb = _ink_gray(dst_bgr, LS if max(dst_bgr.shape[:2]) > LS or max(dst_bgr.shape[:2]) < 700 else None)
@@ -123,7 +115,6 @@ def _orb_h(src_bgr, dst_bgr, nfeat=6000, ratio=0.78, min_match=12, thr=4.0, mirr
         if Hs is None or inl is None:
             continue
         n = int(inl.sum())
-        # กลับไปพิกัดภาพจริง: dst = Sb^-1 * Hs * F * Sa * src
         Sa = np.diag([sa, sa, 1.0])
         Sb_inv = np.diag([1 / sb, 1 / sb, 1.0])
         F = np.array([[-1, 0, a.shape[1] - 1], [0, 1, 0], [0, 0, 1]], np.float64) if mir else np.eye(3)
@@ -160,11 +151,8 @@ def _ink_agree(master_bgr, warped_bgr, valid):
 def align(test_bgr, master_bgr, return_valid=False):
     """
     จัดภาพ test ให้ซ้อน master
-    v7: 2 รอบ (หยาบ -> ละเอียด) + ขอบ replicate + mask บริเวณที่มีภาพจริง
-    v8: - SIFT บนแผนที่หมึก + ลอง "กลับด้าน" (ถ่ายมาร์คจากอีกด้านของกระจก -> ตัวหนังสือกลับซ้ายขวา)
-          เดิม ORB ไม่รองรับภาพกลับด้าน -> จัดภาพผิด -> ภาพผลเป็นเส้นบิด + NG หายทั้งชิ้นเกือบทุกตัว
-        - จัดไม่ได้ -> method = "FAIL..." (เดิม "RESIZE-ONLY" แล้วตรวจต่อ -> NG มั่ว)
-        - ตรวจซ้ำว่าหมึกซ้อนกันจริง (ink agree) ต่ำ -> FAIL
+    v8: SIFT บนแผนที่หมึก + ลองกลับด้าน (ถ่ายจากอีกด้านของกระจก) + ECC ละเอียด
+        จัดไม่ได้ / หมึกไม่ซ้อน -> method "FAIL..." (ไม่ตรวจต่อแบบ RESIZE-ONLY)
     """
     h, w = master_bgr.shape[:2]
     H, inl, _, _ = _orb_h(test_bgr, master_bgr)
@@ -176,19 +164,17 @@ def align(test_bgr, master_bgr, return_valid=False):
         return (aligned, m, inl, valid) if return_valid else (aligned, m, inl)
     method = "SIFT+RANSAC" + (" กลับด้าน" if mir else "")
     warped = cv2.warpPerspective(test_bgr, H, (w, h), borderMode=cv2.BORDER_REPLICATE)
-    # รอบ 2: จูนละเอียดด้วย ECC บนแผนที่หมึก (ไม่สนขั้วสี) แก้คลาดเคลื่อน 1-3 px
     try:
         g1 = cv2.GaussianBlur(_ink_gray(warped)[0], (5, 5), 0).astype(np.float32) / 255
         g2 = cv2.GaussianBlur(_ink_gray(master_bgr)[0], (5, 5), 0).astype(np.float32) / 255
         W = np.eye(3, dtype=np.float32)
         _, W = cv2.findTransformECC(g2, g1, W, cv2.MOTION_HOMOGRAPHY,
                                     (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 80, 1e-5), None, 5)
-        H2 = np.linalg.inv(W.astype(np.float64)) @ H
+        Wi = np.linalg.inv(W.astype(np.float64))
         corners = np.float32([[0, 0], [w, 0], [w, h], [0, h]]).reshape(-1, 1, 2)
-        shift = np.abs(cv2.perspectiveTransform(corners, np.linalg.inv(W.astype(np.float64)))
-                       - corners).max()
+        shift = np.abs(cv2.perspectiveTransform(corners, Wi) - corners).max()
         if shift < max(w, h) * 0.03:
-            H = H2
+            H = Wi @ H
             method += "+ECC"
             warped = cv2.warpPerspective(test_bgr, H, (w, h), borderMode=cv2.BORDER_REPLICATE)
     except cv2.error:

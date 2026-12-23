@@ -26,6 +26,7 @@ sharp_fix.py v1.3 — แพตช์ของตัวตรวจคมชั�
   fix_master_color_frame, fix_test_red_lines, fix_paper_not_glare, fix_qr_strict,
   fix_align_check, fix_edge_partial
 """
+from mi_log import log_exc
 import numpy as np
 import cv2
 import sharp_check as SC
@@ -79,6 +80,13 @@ else:
 
     def remove_master_color_frame(bgr, max_frac=0.06):
         """Master: ลบเส้นสี (แดง/ชมพู/เขียว/ฟ้า) บาง ๆ เป็นสีขาว — ไม่ทำกับ Master ที่เป็นภาพสี (สกรีนเขียว)"""
+        # Coloured photo marks must never be interpreted as CAD annotations.
+        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+        paper = ((hsv[:, :, 2] > 200) & (hsv[:, :, 1] < 40)).mean()
+        green = ((hsv[:, :, 0] >= 35) & (hsv[:, :, 0] <= 95) &
+                 (hsv[:, :, 1] >= 45)).mean()
+        if paper < 0.45 or green >= 0.10:
+            return bgr, 0
         b = bgr.astype(np.int16)
         chroma = b.max(axis=2) - b.min(axis=2)
         col = ((chroma >= 40) & (b.max(axis=2) >= 120)).astype(np.uint8)
@@ -165,7 +173,7 @@ else:
             try:
                 txt, _, _ = det.detectAndDecode(crop)
             except Exception:
-                pass
+                log_exc("sharp_fix.py:find_qr")
             if txt or _finder_count(binm[y0:y1, x0:x1]) >= 3:
                 keep.append((x0, y0, x1, y1))
         return keep

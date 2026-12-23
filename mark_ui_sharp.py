@@ -14,6 +14,7 @@ v1.6: แก้ ERR "align() takes 4 positional arguments but 5 were given" (ใ
       ชื่อหน้าต่างบอกเวอร์ชันตัวตรวจจริง (เช็คได้ว่า Pi ใช้ไฟล์ใหม่)
 v1.5: ไม่มีถ่ายใหม่ / ✂ ครอบรูป Test (+จำกรอบ) / match ขั้นต่ำ % / กรอบ OK อัตโนมัติ / ไม่มีม่วง
 """
+from mi_log import log_exc, unique_path
 import os
 import subprocess
 import sys
@@ -24,21 +25,17 @@ import tkinter as tk
 from tkinter import ttk
 import cv2
 import mark_ui
-import sharp_check as SC
-try:
-    import sharp_fix  # noqa: F401
-except Exception as _ex:
-    print("sharp_fix:", _ex)
-import sharp_loose  # noqa: F401  loose v3 (ลดส้ม/แดง — ไม่แก้)
-import sharp_guard  # noqa: F401  guard v1 (สำรอง)
-import sharp_final  # noqa: F401  final v1 (ตัวตัดสินสุดท้าย + จัดภาพเอง + ภาพผลพื้นขาว)
+import sharp_final  # noqa: F401  จุดเริ่มต้นเดียวของตัวตรวจ (โหลด sharp_check + fix + loose + guard ตามลำดับเอง)
+import sharp_check as SC  # SC.inspect / SC.load_config = ของ sharp_final แล้ว
 try:
     from mark_ui_kiosk import KioskApp as Base, maximize
 except Exception:
+    log_exc("mark_ui_sharp: import mark_ui_kiosk")
     maximize = None
     try:
         from mark_ui_plus import AppPlus as Base
     except Exception:
+        log_exc("mark_ui_sharp: import mark_ui_plus")
         from mark_ui import App as Base
 
 SHARP_VER = "v1.8"
@@ -52,7 +49,7 @@ def open_camera_hi(index, backend_id=None, width=1920, height=1080):
         if hasattr(camera, "RES_CANDIDATES"):
             return camera.open_camera(index, backend_id)
     except Exception:
-        pass
+        log_exc("mark_ui_sharp.py:open_camera_hi")
     backs = [backend_id] if backend_id is not None else (
         [cv2.CAP_DSHOW, cv2.CAP_MSMF] if sys.platform == "win32" else [cv2.CAP_V4L2])
     for bid in backs:
@@ -174,6 +171,8 @@ class SharpApp(Base):
         self._crop_src_shape = None
         self._sharp_last = None
         super().__init__()
+        from quadrant_detail import bind_details
+        bind_details(self)
         self.title(mark_ui.APP + f"  (+ ตัวตรวจคมชัด {SHARP_VER} / {getattr(SC, 'FINAL_VERSION', '?')})")
         cfg = SC.load_config()
         self.use_sharp = tk.BooleanVar(value=True)
@@ -186,7 +185,7 @@ class SharpApp(Base):
         try:
             self.p["check_extra"].set(False)
         except Exception:
-            pass
+            log_exc("mark_ui_sharp.py:__init__")
         bar = tk.Frame(self, bg=mark_ui.CARD)
         ttk.Checkbutton(bar, text="ใช้ตัวตรวจคมชัด", variable=self.use_sharp).pack(side="left", padx=(10, 6))
         tk.Label(bar, text="NG เมื่อหาย ≥ %", bg=mark_ui.CARD, font=mark_ui.F(9, "bold")).pack(side="left", padx=(8, 2))
@@ -214,6 +213,9 @@ class SharpApp(Base):
                     img = apply_crop(img, self._crop_keep)
                 _o(img)
             pn.set = _set_test
+
+        from modern_ui import install
+        install(self)
 
     # ---------------------------------------------------------- match / ครอบรูป
     def _save_match(self):
@@ -296,19 +298,49 @@ class SharpApp(Base):
                 pn.title_var.set(title)
             pn.set(img)
         except Exception:
-            pass
+            log_exc("mark_ui_sharp.py:_show_result_img")
 
     def _clear_result(self, img=None):
+        self._input_revision = self.__dict__.get("_input_revision", 0) + 1
+        self._sharp_last = None
+        self.report = self.overlay = self.aligned = None
+        tree = self.__dict__.get("tree")
+        if tree is not None:
+            tree.delete(*tree.get_children())
+        summary = self.__dict__.get("summary")
+        if summary is not None:
+            summary.config(text="New input - inspection pending")
         try:
             self._big("—", IDLE_GREY)
         except Exception:
-            pass
+            log_exc("mark_ui_sharp.py:_clear_result")
         if img is not None:
             self._show_result_img(img, "ผลตรวจ : ยังไม่ได้ตรวจ — กด ▶ ตรวจสอบ")
 
     def _show_test(self, img, path, title):
         super()._show_test(img, path, title)
         self._clear_result(img)
+        if self.master_img is not None and not self.busy:
+            self.after_idle(self.run_inspect)
+
+    def _set_master(self, img, keep_full=False):
+        super()._set_master(img, keep_full=keep_full)
+        if "_sharp_last" in self.__dict__:
+            self._clear_result(self.test_img)
+
+    def _deliver_sharp_result(self, result, revision):
+        if revision != self.__dict__.get("_input_revision", 0):
+            self.busy = False
+            self.after_idle(self.run_inspect)
+            return
+        self._sharp_done(result)
+
+    def _deliver_sharp_error(self, error, test, revision):
+        if revision != self.__dict__.get("_input_revision", 0):
+            self.busy = False
+            self.after_idle(self.run_inspect)
+            return
+        self._sharp_err(error, test)
 
     def test_from_pdf(self, path=None):
         from tkinter import filedialog, messagebox
@@ -373,8 +405,8 @@ class SharpApp(Base):
         ign = list(getattr(self, "ignores", []) or [])
         model = self.__dict__.get("model")
         mname = safe_model(model.get() if model is not None else "")
-        dbg = os.path.join(BASE_DIR, "results", mname, time.strftime("%Y%m%d"),
-                           time.strftime("%H%M%S") + "_debug") if cfg.get("debug_save") else None
+        dbg = unique_path(os.path.join(BASE_DIR, "results", mname, time.strftime("%Y%m%d"),
+                                       time.strftime("%H%M%S") + "_debug")) if cfg.get("debug_save") else None
         self.busy = True
         self._big("…", IDLE_GREY)
         self.status.set("ตัวตรวจคมชัด กำลังตรวจ …")
@@ -383,20 +415,21 @@ class SharpApp(Base):
         self._pol_msg = ""
         self._crop_note = crop_note
 
+        revision = self.__dict__.get("_input_revision", 0)
         def work():
             try:
                 r = SC.inspect(master, test, cfg, ign, dbg, True)
-                self.after(0, lambda rr=r: self._sharp_done(rr))
+                self.after(0, lambda rr=r, rev=revision: self._deliver_sharp_result(rr, rev))
             except Exception as ex:
                 traceback.print_exc()
-                self.after(0, lambda e=ex, t=test: self._sharp_err(e, t))
+                self.after(0, lambda e=ex, t=test, rev=revision: self._deliver_sharp_error(e, t, rev))
         threading.Thread(target=work, daemon=True).start()
 
     def refresh_result(self):
         """v1.8: ภาพผลของตัวตรวจคมชัด = ภาพพื้นขาวของ sharp_final + กรอบ (ติ๊ก 'แสดงกรอบ OK' ได้)"""
         last = self._sharp_last
         if last is not None and self.__dict__.get("report") is last.get("report"):
-            view = last.get("aligned")
+            view = last.get("display", last.get("aligned"))
             show = True
             sv = self.__dict__.get("show_ok")
             if isinstance(sv, tk.Variable):
