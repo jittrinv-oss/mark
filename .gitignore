@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# ผลตรวจ / log / ค่าเฉพาะเครื่อง
+**/results/
+**/logs/
+**/web_pin.txt
+
+# ไฟล์ตั้งค่าหน้าจอที่โปรแกรมสร้างเอง
+**/app/settings.json
+
+# ภาพตัวอย่างจริงชุดใหญ่ (~300 MB) — เก็บนอก git หรือใช้ Git LFS
+samples/fixtures/

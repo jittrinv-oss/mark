@@ -1,0 +1,67 @@
+{
+  "moves": [
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\620A-Toyota.pdf",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\samples\\specs\\620A-Toyota.pdf"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\740B.pdf",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\samples\\specs\\740B.pdf"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\C857-M-5RDAL.pdf",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\samples\\specs\\C857-M-5RDAL.pdf"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\C857-M-5RDAL.docx",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\samples\\documents\\C857-M-5RDAL.docx"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\IMG20261215145446.jpg",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\samples\\photos\\IMG20261215145446.jpg"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification_final_v1_15",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification\\engine\\verification_final_v1_15"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification_final_v1_16",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification\\engine\\verification_final_v1_16"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification_final_v1_19",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification\\engine\\verification_final_v1_19"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification_final_v1_20",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification\\engine\\verification_final_v1_20"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification_final_v1_21",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification\\engine\\verification_final_v1_21"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification_final_v1_22",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification\\engine\\verification_final_v1_22"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification_final_v1_23",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification\\engine\\verification_final_v1_23"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification_pdf_camera",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification\\pdf\\verification_pdf_camera"
+    },
+    {
+      "old": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification_ui_2_0",
+      "new": "D:\\Projeact Temperd-Tranee\\MarkInspect v8 Windows installer\\verification\\ui\\verification_ui_2_0"
+    }
+  ],
+  "updated_references": [
+    "C:\\MarkInspect\\results\\_ไม่ระบุโมเดล\\20261218\\110020_OK\\report.json",
+    "C:\\MarkInspect\\results\\_ไม่ระบุโมเดล\\20261218\\110039_OK\\report.json",
+    "C:\\MarkInspect\\results\\_ไม่ระบุโมเดล\\20261218\\110112_NG\\report.json",
+    "C:\\MarkInspect\\results\\_ไม่ระบุโมเดล\\20261218\\110118_NG\\report.json",
+    "C:\\MarkInspect\\results\\_ไม่ระบุโมเดล\\20261218\\110205_OK\\report.json"
+  ]
+}
